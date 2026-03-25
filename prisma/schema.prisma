@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// === CATÁLOGO ===
+
+model Album {
+  id             String   @id @default(cuid())
+  nome           String
+  nomeCompleto   String?
+  ano            Int
+  codigo         String   @unique
+  editora        String   @default("Panini")
+  tipo           String   @default("Copa do Mundo")
+  pais           String?
+  coverUrl       String?
+  totalStickers  Int      @default(0)
+  disponivel     Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  stickers         Sticker[]
+  customerAlbums   CustomerAlbum[]
+  stickerListings  StickerListing[]
+  orderItems       OrderItem[]
+  inventoryItems   InventoryItem[]
+}
+
+model Sticker {
+  id        String @id @default(cuid())
+  albumId   String
+  codigo    String
+  nome      String
+  ordem     Int    @default(0)
+  secao     String @default("")
+  pagina    Int    @default(0)
+  tipo      String @default("comum") // comum, foil, rara, especial
+  createdAt DateTime @default(now())
+
+  album             Album              @relation(fields: [albumId], references: [id])
+  customerStickers  CustomerSticker[]
+  missingStickers   CustomerMissing[]
+  collectionEvents  CollectionEvent[]
+  listing           StickerListing?
+  orderItems        OrderItem[]
+
+  @@unique([albumId, codigo])
+}
+
+// === CLIENTES ===
+
+model Customer {
+  id          String   @id @default(cuid())
+  nome        String
+  email       String   @unique
+  telefone    String?
+  role        String   @default("client") // client, reseller
+  avatarUrl   String?
+  xp          Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  albums           CustomerAlbum[]
+  stickers         CustomerSticker[]
+  missingStickers  CustomerMissing[]
+  collectionEvents CollectionEvent[]
+  orders           Order[]
+  addresses        CustomerAddress[]
+}
+
+model CustomerAddress {
+  id          String  @id @default(cuid())
+  customerId  String
+  rua         String
+  numero      String
+  complemento String?
+  bairro      String
+  cidade      String
+  estado      String
+  cep         String
+  principal   Boolean @default(false)
+
+  customer Customer @relation(fields: [customerId], references: [id])
+}
+
+model CustomerAlbum {
+  id             String   @id @default(cuid())
+  customerId     String
+  albumId        String
+  status         String   @default("collecting") // collecting, completed, paused, archived
+  ownedCount     Int      @default(0)
+  missingCount   Int      @default(0)
+  duplicateCount Int      @default(0)
+  completionPct  Float    @default(0)
+  selectedAt     DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  album    Album    @relation(fields: [albumId], references: [id])
+
+  @@unique([customerId, albumId])
+}
+
+model CustomerSticker {
+  id             String   @id @default(cuid())
+  customerId     String
+  albumId        String
+  stickerId      String
+  ownedQty       Int      @default(1)
+  duplicateQty   Int      @default(0)
+  sourceType     String   @default("order_delivery")
+  firstAcquiredAt DateTime @default(now())
+  lastAcquiredAt  DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  sticker  Sticker  @relation(fields: [stickerId], references: [id])
+
+  @@unique([customerId, stickerId])
+}
+
+model CustomerMissing {
+  id         String   @id @default(cuid())
+  customerId String
+  albumId    String
+  stickerId  String
+  neededQty  Int      @default(1)
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  sticker  Sticker  @relation(fields: [stickerId], references: [id])
+
+  @@unique([customerId, stickerId])
+}
+
+model CollectionEvent {
+  id            String   @id @default(cuid())
+  customerId    String
+  albumId       String
+  stickerId     String
+  eventType     String   // sticker_added, sticker_removed, purchase_delivered, album_added, etc.
+  quantityDelta Int      @default(1)
+  orderId       String?
+  occurredAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  sticker  Sticker  @relation(fields: [stickerId], references: [id])
+}
+
+// === COMÉRCIO ===
+
+model StickerListing {
+  id                String  @id @default(cuid())
+  stickerId         String  @unique
+  albumId           String
+  salePriceCents    Int     @default(0)
+  availableQuantity Int     @default(0)
+  status            String  @default("active") // active, sold_out, inactive
+
+  sticker Sticker @relation(fields: [stickerId], references: [id])
+  album   Album   @relation(fields: [albumId], references: [id])
+}
+
+model Order {
+  id               String   @id @default(cuid())
+  customerId       String
+  totalPriceCents  Int      @default(0)
+  status           String   @default("pending") // pending, paid, shipped, delivered, cancelled
+  paymentMethod    String?
+  trackingCode     String?
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  customer Customer    @relation(fields: [customerId], references: [id])
+  items    OrderItem[]
+}
+
+model OrderItem {
+  id             String @id @default(cuid())
+  orderId        String
+  albumId        String
+  stickerId      String?
+  description    String
+  quantity       Int    @default(1)
+  unitPriceCents Int    @default(0)
+
+  order   Order    @relation(fields: [orderId], references: [id])
+  album   Album    @relation(fields: [albumId], references: [id])
+  sticker Sticker? @relation(fields: [stickerId], references: [id])
+}
+
+// === ESTOQUE ===
+
+model InventoryItem {
+  id              String   @id @default(cuid())
+  albumId         String
+  stickerCode     String
+  stickerName     String
+  tipo            String   @default("comum")
+  quantity        Int      @default(0)
+  reservedQty     Int      @default(0)
+  costCents       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  album     Album               @relation(fields: [albumId], references: [id])
+  movements InventoryMovement[]
+
+  @@unique([albumId, stickerCode])
+}
+
+model InventoryMovement {
+  id              String   @id @default(cuid())
+  inventoryItemId String
+  type            String   // entrada, saida, ajuste
+  quantity        Int
+  reason          String?
+  orderId         String?
+  createdAt       DateTime @default(now())
+
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+}
+
+// === FINANCEIRO ===
+
+model FinancialEntry {
+  id          String   @id @default(cuid())
+  type        String   // receita, despesa
+  category    String   // venda, frete, compra_estoque, comissao, etc.
+  description String
+  amountCents Int
+  orderId     String?
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
